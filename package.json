@@ -1,0 +1,16 @@
+{
+  "name": "song-sync-exercise",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22.18" },
+  "scripts": {
+    "server": "node src/run-server.ts",
+    "sway": "node src/run-sway.ts",
+    "alec": "node src/run-alec.ts",
+    "test": "node --test --test-reporter=spec test/*.test.ts"
+  },
+  "dependencies": {
+    "@hono/node-server": "2.1.6",
+    "hono": "4.13.28"
+  }
+}

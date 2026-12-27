@@ -34,40 +34,43 @@ export class SongStore {
     return id;
   }
 
-  ownerOf(id: string): string | undefined {
-    return this.#db.prepare('SELECT owner FROM songs WHERE id = ?').get(id)?.['owner'] as
-      | string
-      | undefined;
+  /** Whether the song is this person's, or shared with them. Either way they can read and change it. */
+  canOpen(person: string, id: string): boolean {
+    return this.songsOf(person).some((song) => song.id === id);
   }
 
-  /** Keeps `bytes` as the song's newest version and answers its number. */
-  addVersion(id: string, bytes: Uint8Array): number {
+  /**
+   * Keeps `bytes` as the song's newest version and answers its number. Answers undefined if version
+   * `base`, which the change was built on, is no longer the newest: it would undo the newer one.
+   */
+  addVersion(id: string, base: number, bytes: Uint8Array): number | undefined {
     const { latest } = this.#db
       .prepare('SELECT coalesce(max(number), 0) AS latest FROM versions WHERE song_id = ?')
       .get(id) as { latest: number };
+    if (base !== latest) {
+      return undefined;
+    }
     this.#db.prepare('INSERT INTO versions VALUES (?, ?, ?)').run(id, latest + 1, bytes);
     return latest + 1;
   }
 
-  sharedWith(person: string): SharedSong[] {
+  /** The person's own songs and those shared with them. */
+  songsOf(person: string): SharedSong[] {
     const rows = this.#db
       .prepare(
         `SELECT id, name, owner,
            (SELECT coalesce(max(number), 0) FROM versions WHERE song_id = id) AS latest
-         FROM songs JOIN friends ON song_id = id WHERE person = ?`,
+         FROM songs
+         WHERE owner = ? OR id IN (SELECT song_id FROM friends WHERE person = ?)`,
       )
-      .all(person);
+      .all(person, person);
     return rows.map((row) => ({ ...row }) as unknown as SharedSong);
   }
 
-  /** The version's bytes, only for a friend the song is shared with. */
-  versionFor(person: string, id: string, number: number): Uint8Array | undefined {
+  version(id: string, number: number): Uint8Array | undefined {
     return this.#db
-      .prepare(
-        `SELECT bytes FROM versions JOIN friends USING (song_id)
-         WHERE song_id = ? AND number = ? AND person = ?`,
-      )
-      .get(id, number, person)?.['bytes'] as Uint8Array | undefined;
+      .prepare('SELECT bytes FROM versions WHERE song_id = ? AND number = ?')
+      .get(id, number)?.['bytes'] as Uint8Array | undefined;
   }
 
   close(): void {

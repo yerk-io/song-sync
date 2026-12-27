@@ -31,20 +31,32 @@ export async function startServer(options: { port: number; file: string }): Prom
     return c.json({ id: store.share(name, c.var.person, friend) }, 201);
   });
 
-  app.post('/songs/:id/versions', async (c) => {
-    const id = c.req.param('id');
-    if (store.ownerOf(id) !== c.var.person) {
+  app.use('/songs/:id/*', async (c, next) => {
+    if (!store.canOpen(c.var.person, c.req.param('id'))) {
       return c.json({ problem: 'No such song.' }, 404);
     }
-    uploads += 1;
-    return c.json({ number: store.addVersion(id, new Uint8Array(await c.req.arrayBuffer())) }, 201);
+    await next();
   });
 
-  app.get('/songs', (c) => c.json(store.sharedWith(c.var.person)));
+  // `base` is the version the change was built on.
+  app.post('/songs/:id/versions', async (c) => {
+    const base = Number(c.req.query('base') ?? NaN);
+    if (!Number.isInteger(base)) {
+      return c.json({ problem: 'Say which version this was built on.' }, 400);
+    }
+    uploads += 1;
+    const bytes = new Uint8Array(await c.req.arrayBuffer());
+    const number = store.addVersion(c.req.param('id'), base, bytes);
+    return number === undefined
+      ? c.json({ problem: 'There is a newer version.' }, 409)
+      : c.json({ number }, 201);
+  });
+
+  app.get('/songs', (c) => c.json(store.songsOf(c.var.person)));
 
   app.get('/songs/:id/versions/:number', (c) => {
     const { id, number } = c.req.param();
-    const bytes = store.versionFor(c.var.person, id, Number(number));
+    const bytes = store.version(id, Number(number));
     return bytes === undefined
       ? c.json({ problem: 'No such version.' }, 404)
       : c.body(new Uint8Array(bytes));
